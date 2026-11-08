@@ -51,6 +51,8 @@ class Buffer(Serializable):
         return self._data
 
     def read_bytes(self, size: int) -> bytes:
+        if (size == 0):
+            return b''
         if (self._tail >= len(self._data)):
             raise BufferError("All data from this buffer has been read")
         if (self._tail >= self._head):
