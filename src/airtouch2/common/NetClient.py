@@ -103,6 +103,9 @@ class NetClient:
             except asyncio.CancelledError:
                 # Eat the expected exception
                 pass
+        if self._writer:
+            self._writer.close()
+            await self._writer.wait_closed()
 
     async def send(self, message: Serializable) -> None:
         """Send the serializable 'message'"""
