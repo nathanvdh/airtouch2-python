@@ -34,6 +34,9 @@ class At2PlusClient:
         self._found_ac = asyncio.Event()
         self._new_group_callbacks: list[Callback] = []
 
+        # Prevent spamming the logs with a warning every time an unhandled message type arrives.
+        self._warned_unknown_sub_types: dict[MessageType, set[int]] = {}
+
         self.add_new_ac_callback(lambda: self._found_ac.set())
 
     async def connect(self) -> bool:
@@ -104,8 +107,7 @@ class At2PlusClient:
                 task.set_name("Handle AT2+ group status message")
                 task.add_done_callback(self._log_handler_task_exception)
             else:
-                _LOGGER.warning(
-                    f"Unknown status message type: subtype={subheader.sub_type}, data={message.data_buffer.to_bytes().hex(':')}")
+                self._warn_unknown_sub_type_once(message.header.type, subheader.sub_type, message.data_buffer.to_bytes())
         elif message.header.type == MessageType.EXTENDED:
             try:
                 subheader = ExtendedSubHeader.from_buffer(message.data_buffer)
@@ -138,8 +140,7 @@ class At2PlusClient:
                 # NYI
                 pass
             else:
-                _LOGGER.warning(
-                    f"Unknown extended message type: subtype={subheader.sub_type}, data={message.data_buffer.to_bytes().hex(':')}")
+                self._warn_unknown_sub_type_once(message.header.type, subheader.sub_type, message.data_buffer.to_bytes())
         else:
             _LOGGER.warning(
                 f"Unknown message type, header={message.header.to_bytes().hex(':')}, data={message.data_buffer.to_bytes().hex(':')}")
@@ -281,3 +282,13 @@ class At2PlusClient:
         if request_names:
             _LOGGER.debug("Requesting all group names")
             await self._client.send(RequestGroupNamesMessage())
+
+    def _warn_unknown_sub_type_once(self, message_type: MessageType, sub_type: int, data: bytes) -> None:
+        """Log an unhandled sub type at warning level the first time it is seen, then at debug."""
+        msg = "Unknown %s message type: sub type=%s, data=%s"
+        seen = self._warned_unknown_sub_types.setdefault(message_type, set())
+        if sub_type in seen:
+            _LOGGER.debug(msg, message_type.name, sub_type, data.hex(':'))
+            return
+        seen.add(sub_type)
+        _LOGGER.warning(msg, message_type.name, sub_type, data.hex(':'))
